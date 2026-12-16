@@ -1,0 +1,30 @@
+name: jusnity-token-claim-binding-lab
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: lab_agent_portal
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: lab_pg_root_demo_pass_change_me
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d lab_agent_portal"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./app
+    environment:
+      DATABASE_URL: postgresql://portal_app:portal_app_demo_pass@db:5432/lab_agent_portal
+      # エージェント用トークンの署名鍵（教材用のデモ値。シェル環境変数 LAB_AGENT_JWT_SECRET で差し替えられる）
+      AGENT_JWT_SECRET: ${LAB_AGENT_JWT_SECRET:-lab_demo_agent_signing_key_change_me}
+      # エージェント用 API の認証（既定は有効。false にすると認証のミドルウェアを登録しない）
+      AGENT_AUTH_ENABLED: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LAB_PORT:-25980}:8000"
