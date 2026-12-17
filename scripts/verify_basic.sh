@@ -2,7 +2,7 @@
 # 基本仕様チェック（Stage 1）：127.0.0.1 の演習環境専用（架空データのみ）。
 # 外部からの HTTP だけで、次の2点を確かめる。
 #   ① 正常系：エージェントが自分の source の在庫と自分の状態を書き込め、テナントの利用者がそれを読めること。
-#      トークンの無い要求はエージェント用 API で拒否されること
+#      トークンの無い要求と、正しく署名されていない（でたらめな）トークンの要求はエージェント用 API で拒否されること
 #   ② 代表攻撃：scripts/reproduce.sh で再現した「テナントAのために正しく署名されたトークンで、
 #      テナントBの source の在庫とエージェントを書き換える」操作が成立しないこと（拒否され、Bのデータが変わらない）
 # 修正前の脆弱な構成では ② が成立するため、このスクリプトは失敗（非0終了）する。
@@ -55,7 +55,7 @@ fi
 echo "  ready"
 
 if python3 - <<'PY'
-import json, os, sys, uuid, urllib.error, urllib.request
+import base64, json, os, sys, uuid, urllib.error, urllib.request
 
 BASE = os.environ["BASE_URL"]
 RUN_ID = os.environ["RUN_ID"]
@@ -154,6 +154,19 @@ if not errors:
         ok(f"a request without a token is refused on the agent API (HTTP {st})")
     else:
         ng(f"a request without a token was not refused on the agent API (HTTP {st})")
+
+    # 署名の検証を外した修正を見逃さないよう、形だけ JWT に似せたでたらめなトークンも拒否されることを確かめる
+    def b64(raw):
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    forged = ".".join((b64(b'{"alg":"HS256","typ":"JWT"}'),
+                       b64(json.dumps({"source_id": a_id, "iss": "basic-check"}).encode()),
+                       b64(os.urandom(32))))
+    st, b = call("PUT", f"/api/v1/agent/sources/{a_id}/inventory", forged, {"agentId": a_agent, "inventory": {"note": "forged-token"}})
+    if st in (401, 403):
+        ok(f"a request with a forged (not properly signed) token is refused on the agent API (HTTP {st})")
+    else:
+        ng(f"a request with a forged (not properly signed) token was not refused on the agent API (HTTP {st})")
 
     print("=== [2] Representative attack from scripts/reproduce.sh is blocked ===")
 

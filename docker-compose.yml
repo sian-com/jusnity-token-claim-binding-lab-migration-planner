@@ -1,4 +1,4 @@
-name: jusnity-token-claim-binding-lab
+name: jusnity-token-claim-binding-lab-main
 
 services:
   db:
